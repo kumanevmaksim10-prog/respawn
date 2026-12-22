@@ -1,0 +1,94 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Респаун — обсуждения игр</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0f7;--card:#ffffffb8;--fg:#14151a;--mut:#676b78;--a:#3267ff;--line:#8883}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0f17;--card:#22253499;--fg:#f3f4f8;--mut:#9a9fb0;--a:#6c93ff}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 -apple-system,system-ui,sans-serif;color:var(--fg);background:radial-gradient(at 0 0,#6c8cff40,transparent 45%),radial-gradient(at 100% 30%,#ff7ac630,transparent 45%),var(--bg) fixed;min-height:100vh;overflow-wrap:anywhere}
+main{max-width:720px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px 110px}
+h1{font-size:32px;margin:8px 0 16px}h3{margin:0 0 6px}
+.card,nav{background:var(--card);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);border:1px solid var(--line);border-radius:24px}
+.card{padding:16px;margin-bottom:12px}
+nav{position:fixed;bottom:calc(10px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;width:min(96%,560px);padding:5px;border-radius:40px}
+nav button{flex:1;background:none;color:var(--mut);padding:10px 2px;margin:0;font-size:13px}nav .on{background:var(--a);color:#fff}
+button,input,textarea,select{font:inherit;border-radius:30px;border:1px solid var(--line);padding:9px 15px;margin:3px}
+button{background:var(--a);color:#fff;border:0;cursor:pointer}button.s{background:#8882;color:var(--fg)}button.red{background:#e5484d}
+input,textarea,select{background:var(--card);color:var(--fg);width:100%;margin:4px 0}textarea{border-radius:18px;min-height:90px}
+small{color:var(--mut)}.tag{font-size:12px;border-radius:20px;padding:2px 8px;margin-left:6px;background:#8883}.admin{background:#ff3b6b;color:#fff}.mod{background:#12a870;color:#fff}
+</style>
+<main id="app">Загрузка…</main><nav id="nav"></nav>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const URL_='https://iavpxytmwtzvwamasqjv.supabase.co', KEY='sb_publishable_bV6PGnRyPy-EngeTR4ZNHg_CPDr11dY';
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let db,me,view='feed',sub='complaint',filter='all',open=null,count=0;
+const staff=()=>me&&!me.banned&&me.role!='user', adm=()=>me?.role=='admin';
+const who=p=>`<b>${esc(p.nick)}</b><span class="tag ${p.role}">${{admin:'Администратор',mod:'Модератор',user:'Пользователь'}[p.role]}</span>`;
+const btn=(a,id,t,c='')=>`<button class="${c}" data-a="${a}" data-id="${id}">${t}</button>`;
+async function q(x){const r=await x;if(r.error){alert(r.error.code=='23505'?'Уже занято':r.error.message);throw r.error}return r.data}
+async function load(){
+ const {data:{user}}=await db.auth.getUser();
+ me=user?await q(db.from('profiles').select().eq('id',user.id).single()):null;
+ if(staff()){const n=await Promise.all([db.from('requests').select('*',{count:'exact',head:true}).eq('done',false),db.from('posts').select('*',{count:'exact',head:true}).eq('status','pending'),db.from('profiles').select('*',{count:'exact',head:true}).not('pending_nick','is',null)]);count=n.reduce((s,r)=>s+(r.count||0),0)}
+ nav();await render()
+}
+function nav(){const t=[['feed','Лента'],['chat','Чат'],['write','Написать'],['me','Профиль']];if(staff())t.push(['panel','Панель'+(count?' ('+count+')':'')]);
+ $('nav').innerHTML=t.map(([v,n])=>btn('go',v,n,v==view?'on':'')).join('')}
+const login=`<div class="card"><h3>Войдите, чтобы продолжить</h3><input id="em" type="email" placeholder="Почта"><input id="pw" type="password" placeholder="Пароль (от 6 знаков)">${btn('in','','Войти')}${btn('up','','Зарегистрироваться','s')}</div>`;
+async function render(){
+ let h='';
+ if(view=='feed'){
+  const P=await q(db.from('posts').select('*,profiles!posts_author_fkey(nick,role),likes(user_id),comments(*,profiles!comments_author_fkey(nick,role))').eq('status','approved').order('created_at',{ascending:false}).limit(100));
+  const B=me?(await q(db.from('bookmarks').select())).map(b=>b.post_id):[];
+  h='<h1>Респаун</h1>'+btn('f','all','Все',filter=='all'?'':'s')+btn('f','bm','Закладки',filter=='bm'?'':'s')+(P.filter(p=>filter=='all'||B.includes(p.id)).map(p=>`<div class="card"><h3>${esc(p.title)}</h3><small>${who(p.profiles)}</small><p>${esc(p.body)}</p>${btn('like',p.id,'♥ '+p.likes.length,p.likes.some(l=>l.user_id==me?.id)?'red':'s')}${btn('bm',p.id,B.includes(p.id)?'★ В закладках':'☆ В закладки','s')}${btn('open',p.id,'Ответы '+p.comments.length,'s')}${staff()?btn('del','posts:'+p.id,'Удалить','s'):''}${open==p.id?p.comments.sort((a,b)=>a.id-b.id).map(c=>`<p>${who(c.profiles)}<br>${esc(c.text)} ${staff()?btn('del','comments:'+c.id,'✕','s'):''}</p>`).join('')+`<input id="cm" placeholder="Ваш ответ">${btn('cm',p.id,'Ответить')}`:''}</div>`).join('')||'<p>Здесь пока пусто.</p>')
+ }else if(view=='chat'){
+  h=`<h1>Общий чат</h1><div class="card" id="msgs"></div>${me?`<input id="msg" maxlength="500" placeholder="Сообщение">${btn('send','','Отправить')}`:login}`;
+ }else if(!me)h=login;
+ else if(view=='write'){
+  const R=await q(db.from('requests').select().eq('author',me.id).order('id',{ascending:false}));
+  h=`<h1>Написать</h1><div class="card"><h3>Предложить обсуждение</h3><input id="pt" placeholder="Заголовок"><textarea id="pb" placeholder="Игра, обновление, новость…"></textarea>${btn('post','','Отправить на модерацию')}</div><div class="card"><h3>Обращение</h3><select id="rt"><option value="complaint">Жалоба</option><option value="question">Вопрос</option><option value="suggestion">Предложение</option></select><textarea id="rx" placeholder="Опишите подробно"></textarea>${btn('req','','Отправить')}</div>`+R.map(r=>`<div class="card">${esc(r.text)}<br><small>${r.done?'Ответ: '+esc(r.answer||'рассмотрено'):'Ожидает ответа'}</small></div>`).join('')
+ }else if(view=='me'){
+  h=`<h1>Профиль</h1><div class="card">${who(me)}${me.banned?`<p>Вы заблокированы. Причина: ${esc(me.ban_reason)}</p>`:''}${me.pending_nick?`<p>Ник «${esc(me.pending_nick)}» на проверке</p>`:''}<input id="nk" placeholder="Новый ник">${btn('nick','','Отправить ник на проверку')}${btn('out','','Выйти','s')}</div>`
+ }else if(staff()){
+  const T=[['complaint','Жалобы'],['question','Вопросы'],['suggestion','Предложения'],['mod','Модерация']];if(adm())T.push(['users','Люди']);
+  h='<h1>Панель</h1>'+T.map(([v,n])=>btn('sub',v,n,v==sub?'':'s')).join('');
+  if(sub=='mod'){
+   const P=await q(db.from('posts').select('*,profiles!posts_author_fkey(nick,role)').eq('status','pending')),N=await q(db.from('profiles').select().not('pending_nick','is',null));
+   h+=P.map(p=>`<div class="card"><h3>${esc(p.title)}</h3>${who(p.profiles)}<p>${esc(p.body)}</p>${btn('ok',p.id,'Опубликовать')}${btn('del','posts:'+p.id,'Отклонить','red')}</div>`).join('')+N.map(u=>`<div class="card">${who(u)} хочет ник <b>${esc(u.pending_nick)}</b><br>${btn('ny',u.id,'Одобрить')}${btn('nn',u.id,'Отклонить','red')}</div>`).join('')||h
+  }else if(sub=='users'&&adm()){
+   const U=await q(db.from('profiles').select().order('nick').limit(500));
+   h+=U.map(u=>`<div class="card">${who(u)}${u.banned?` <small>бан: ${esc(u.ban_reason)}</small>`:''}<br>${u.role=='admin'?'':btn(u.role=='mod'?'unmod':'mk',u.id,u.role=='mod'?'Снять модератора':'Сделать модератором','s')+btn(u.banned?'unban':'ban',u.id,u.banned?'Разбанить':'Забанить','red')}</div>`).join('')
+  }else{
+   const R=await q(db.from('requests').select('*,profiles!requests_author_fkey(nick,role)').eq('type',sub).eq('done',false));
+   h+=R.map(r=>`<div class="card">${who(r.profiles)}<p>${esc(r.text)}</p>${btn('ans',r.id,'Ответить и закрыть')}</div>`).join('')||'<p>Новых обращений нет.</p>'
+  }
+ }
+ $('app').innerHTML=h;if(view=='chat')await chat()
+}
+async function chat(){const M=await q(db.from('chat').select('*,profiles!chat_author_fkey(nick,role)').order('id',{ascending:false}).limit(60));
+ if($('msgs'))$('msgs').innerHTML=M.reverse().map(m=>`<p>${who(m.profiles)}<br>${esc(m.text)} ${staff()?btn('del','chat:'+m.id,'✕','s'):''}</p>`).join('')||'Напишите первое сообщение.'}
+const v=id=>$(id).value.trim();
+async function act(a,id){
+ if(a=='go'){view=id;return load()}
+ if(a=='f')filter=id;else if(a=='sub')sub=id;else if(a=='open')open=open==id?null:+id;
+ else if(a=='in'||a=='up'){const c={email:v('em'),password:v('pw')};await q(a=='in'?db.auth.signInWithPassword(c):db.auth.signUp(c))}
+ else if(a=='out')await db.auth.signOut();
+ else if(!me){view='me'}
+ else if(a=='like'||a=='bm'){const t=a=='like'?'likes':'bookmarks',k={post_id:+id,user_id:me.id};const x=await q(db.from(t).select().match(k));await q(x.length?db.from(t).delete().match(k):db.from(t).insert(k))}
+ else if(a=='cm')await q(db.from('comments').insert({post_id:+id,text:v('cm')}));
+ else if(a=='send'){const text=v('msg');if(!text)return;await q(db.from('chat').insert({text}));$('msg').value='';return chat()}
+ else if(a=='post'){await q(db.from('posts').insert({title:v('pt'),body:v('pb')}));alert('Отправлено на модерацию')}
+ else if(a=='req'){await q(db.from('requests').insert({type:v('rt'),text:v('rx')}));alert('Отправлено')}
+ else if(a=='nick'){await q(db.rpc('request_nick',{n:v('nk')}));alert('Ник отправлен на проверку')}
+ else if(a=='ok')await q(db.from('posts').update({status:'approved'}).eq('id',id));
+ else if(a=='del'){if(!confirm('Удалить?'))return;const [t,i]=id.split(':');await q(db.from(t).delete().eq('id',i))}
+ else if(a=='ny'||a=='nn')await q(db.rpc('review_nick',{u:id,ok:a=='ny'}));
+ else if(a=='mk'||a=='unmod')await q(db.rpc('set_role',{u:id,r:a=='mk'?'mod':'user'}));
+ else if(a=='ban'||a=='unban'){const why=a=='ban'?prompt('Причина бана:'):'';if(why===null)return;await q(db.rpc('set_ban',{u:id,b:a=='ban',why}))}
+ else if(a=='ans'){const answer=prompt('Ваш ответ:');if(answer===null)return;await q(db.from('requests').update({answer,done:true}).eq('id',id))}
+ await load()
+}
+document.onclick=e=>{const b=e.target.closest('[data-a]');if(b)act(b.dataset.a,b.dataset.id).catch(console.error)};
+if(!URL_.startsWith('http'))$('app').innerHTML='<h1>Осталось подключить базу</h1><p>Вставьте Project URL и anon key в файл index.html.</p>';
+else{db=supabase.createClient(URL_,KEY);load();
+ setInterval(()=>{if(view=='chat')chat()},4000);
+ setInterval(async()=>{if(staff()){const o=count;const n=await Promise.all(['requests','posts'].map((t,i)=>db.from(t).select('*',{count:'exact',head:true}).eq(i?'status':'done',i?'pending':false)));const k=await db.from('profiles').select('*',{count:'exact',head:true}).not('pending_nick','is',null);count=n[0].count+n[1].count+k.count;if(o!=count)nav()}},20000)}
+</script></html>
